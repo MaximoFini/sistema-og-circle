@@ -439,6 +439,9 @@ export async function middleware(request: NextRequest) {
 // - `robots.txt` y `sitemap.xml`: los pide un crawler, que por definición no
 //   tiene sesión. Sin esta exclusión el crawler recibiría un redirect a
 //   `/login` en vez del archivo.
+// - `manifest.webmanifest` y `sw.js` (PWA): el navegador los pide sin cookie
+//   de sesión (el manifest, sin credenciales por defecto). Con un redirect a
+//   `/login` la app dejaría de ser instalable. Son estáticos y sin datos.
 //
 // Los nombres literales van cerrados con `(?:/|$)` para que la exclusión sea
 // por SEGMENTO y no por prefijo de texto: sin eso, `_next` también dejaría
@@ -448,6 +451,6 @@ export async function middleware(request: NextRequest) {
 // Todo lo demás entra al middleware, y ahí manda `PUBLIC_ROUTES`.
 export const config = {
   matcher: [
-    "/((?!(?:_next|favicon\\.ico|robots\\.txt|sitemap\\.xml)(?:/|$)|[^/]*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
+    "/((?!(?:_next|favicon\\.ico|robots\\.txt|sitemap\\.xml|manifest\\.webmanifest|sw\\.js)(?:/|$)|[^/]*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
   ],
 };

@@ -697,11 +697,22 @@ describe("middleware", () => {
       "/sitemap.xml",
       "/logo-og-circle.png",
       "/hero-poster.jpg",
+      "/manifest.webmanifest",
+      "/sw.js",
+      "/pwa-192.png",
     ])("%s queda EXCLUIDO del matcher (el middleware no corre ahí)", (path) => {
       expect(regex.test(path)).toBe(false);
     });
 
-    it.each(["/dashboard", "/api/agentes", "/admin", "/_nextcosa", "/robots.txt.algo"])(
+    it.each([
+      "/dashboard",
+      "/api/agentes",
+      "/admin",
+      "/_nextcosa",
+      "/robots.txt.algo",
+      "/sw.js.map",
+      "/dashboard/sw.js",
+    ])(
       "%s SÍ entra al matcher (el middleware corre — fail-closed, ver el comentario de middleware.ts)",
       (path) => {
         expect(regex.test(path)).toBe(true);

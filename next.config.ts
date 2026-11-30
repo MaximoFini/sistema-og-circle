@@ -69,6 +69,15 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // PWA: el navegador tiene que revalidar el service worker en cada
+        // chequeo de actualización; si se cachea, un SW viejo queda pegado.
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
+      {
         // Los assets de public/ se sirven en la RAÍZ de la URL (no bajo
         // /public) — matchea por extensión, no por carpeta, para cubrir
         // cualquier archivo nuevo sin volver a tocar esto.

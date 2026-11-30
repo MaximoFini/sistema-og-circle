@@ -3,6 +3,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import type { ReactNode } from "react";
+import { RegistrarServiceWorker } from "@/components/pwa/RegistrarServiceWorker";
 import "./tokens.css";
 
 // Tipografía del sistema (DESIGN.md → "Sistema de ESTE repo"): una sola
@@ -24,6 +25,8 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "OG Circle",
   description: "OG Circle — plataforma.",
+  // PWA: iOS no lee el manifest para esto, necesita estos meta propios.
+  appleWebApp: { capable: true, title: "OG Circle", statusBarStyle: "black" },
 };
 
 export const viewport: Viewport = {
@@ -40,6 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             var ni configuración: sólo recolectan datos cuando el deploy
             corre en la infraestructura de Vercel, y no hacen nada (sin
             romper ni loguear) en desarrollo local o en otro hosting. */}
+        <RegistrarServiceWorker />
         <SpeedInsights />
         <Analytics />
       </body>
