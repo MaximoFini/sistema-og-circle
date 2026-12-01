@@ -27,6 +27,10 @@ export const metadata: Metadata = {
   description: "OG Circle — plataforma.",
   // PWA: iOS no lee el manifest para esto, necesita estos meta propios.
   appleWebApp: { capable: true, title: "OG Circle", statusBarStyle: "black" },
+  // Next sólo emite `mobile-web-app-capable`; iOS anterior a 16.4 (y algunos
+  // ajustes de "Abrir como app") todavía busca el prefijo apple- para abrir en
+  // pantalla completa en vez de como marcador del navegador.
+  other: { "apple-mobile-web-app-capable": "yes" },
 };
 
 export const viewport: Viewport = {
