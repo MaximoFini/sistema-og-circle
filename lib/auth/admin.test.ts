@@ -16,6 +16,14 @@ const mockRedirect = vi.fn(() => {
 const mockNotFound = vi.fn(() => {
   throw new Error("NEXT_NOT_FOUND");
 });
+const mockCookiesHas = vi.fn();
+const mockMarcarInterno = vi.fn();
+// `after()` se ejecuta en línea en el test (no hay request real de Next que
+// la encole) — mismo criterio que `app/auth/callback/google/route.test.ts`
+// con sus propios `after()`.
+const mockAfter = vi.fn((cb: () => void | Promise<void>) => {
+  cb();
+});
 
 vi.mock("@/lib/auth/server", () => ({
   getVerifiedClaims: () => mockGetVerifiedClaims(),
@@ -24,6 +32,18 @@ vi.mock("@/lib/auth/server", () => ({
 vi.mock("next/navigation", () => ({
   redirect: mockRedirect,
   notFound: mockNotFound,
+}));
+
+vi.mock("next/headers", () => ({
+  cookies: () => ({ has: mockCookiesHas }),
+}));
+
+vi.mock("next/server", () => ({
+  after: mockAfter,
+}));
+
+vi.mock("@/lib/analytics/server", () => ({
+  marcarInterno: (...args: unknown[]) => mockMarcarInterno(...args),
 }));
 
 async function importAdmin() {
@@ -119,6 +139,9 @@ describe("requireAdminPage", () => {
     mockGetVerifiedClaims.mockReset();
     mockRedirect.mockClear();
     mockNotFound.mockClear();
+    mockCookiesHas.mockReset().mockReturnValue(false);
+    mockMarcarInterno.mockReset();
+    mockAfter.mockClear();
   });
 
   afterEach(() => {
@@ -172,5 +195,41 @@ describe("requireAdminPage", () => {
     expect(out).toEqual({ actorId: "admin-123" });
     expect(mockRedirect).not.toHaveBeenCalled();
     expect(mockNotFound).not.toHaveBeenCalled();
+  });
+
+  // VGRP-97 (T19) — tráfico interno: `marcarInterno()` (PostHog) se llama como
+  // mucho una vez por "sesión de no tener la cookie `og_interno`", nunca en
+  // cada request de un admin que ya la tiene (`middleware.ts` es quien la
+  // escribe; este guard sólo la lee — ver el comentario de
+  // `marcarInternoSiFalta()` en lib/auth/admin.ts).
+  it("con la cookie og_interno YA presente -> NO llama a marcarInterno", async () => {
+    mockGetVerifiedClaims.mockResolvedValue({
+      sub: "admin-123",
+      app_metadata: { rol: "admin" },
+    });
+    mockCookiesHas.mockReturnValue(true);
+    const { requireAdminPage } = await importAdmin();
+
+    await requireAdminPage();
+
+    expect(mockCookiesHas).toHaveBeenCalledWith("og_interno");
+    expect(mockAfter).not.toHaveBeenCalled();
+    expect(mockMarcarInterno).not.toHaveBeenCalled();
+  });
+
+  it("sin la cookie og_interno -> llama a marcarInterno(actorId) en after()", async () => {
+    mockGetVerifiedClaims.mockResolvedValue({
+      sub: "admin-123",
+      app_metadata: { rol: "admin" },
+    });
+    mockCookiesHas.mockReturnValue(false);
+    const { requireAdminPage } = await importAdmin();
+
+    await requireAdminPage();
+
+    expect(mockCookiesHas).toHaveBeenCalledWith("og_interno");
+    expect(mockAfter).toHaveBeenCalledTimes(1);
+    expect(mockMarcarInterno).toHaveBeenCalledTimes(1);
+    expect(mockMarcarInterno).toHaveBeenCalledWith("admin-123");
   });
 });

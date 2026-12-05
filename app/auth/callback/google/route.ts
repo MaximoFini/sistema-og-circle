@@ -19,6 +19,7 @@
 
 import type { NextRequest } from "next/server";
 import { after, NextResponse } from "next/server";
+import { registrarConversionDeRegistro } from "@/lib/analytics/registro";
 import { guardarOrigenSiFalta } from "@/lib/auth/origen-server";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { createSupabaseServerClient } from "@/lib/auth/server";
@@ -54,9 +55,12 @@ export async function GET(request: NextRequest) {
 
   // Best-effort, igual que el UPDATE de `registrarse()`: la sesión ya existe
   // y no se le corta la entrada al usuario si esto falla.
+  // `es_prueba` sumado al mismo SELECT que ya corría (Bloque 17, T15): lo
+  // necesita el paso de abajo para saber si hay que marcar la cuenta como
+  // tráfico interno, sin disparar una query nueva sólo para eso.
   const { data: perfil } = await supabase
     .from("profiles")
-    .select("nombre, email, terminos_aceptados_at, bienvenida_enviada_at")
+    .select("nombre, email, terminos_aceptados_at, bienvenida_enviada_at, es_prueba")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -85,7 +89,34 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  await guardarOrigenSiFalta(user.id);
+  // Bloque 17 (T15): devuelve si ESTA llamada fue el primer alta (ver el
+  // comentario de `guardarOrigenSiFalta`) — un segundo login con Google no
+  // debe disparar `registro_completado`/`CompleteRegistration` de nuevo.
+  const { esPrimerAlta, origen } = await guardarOrigenSiFalta(user.id);
+
+  if (esPrimerAlta) {
+    const userId = user.id;
+    const email = perfil?.email ?? user.email ?? "";
+    const esPrueba = perfil?.es_prueba ?? false;
+    // `after()` y no `void`, mismo motivo que la bienvenida de arriba: en
+    // Vercel la función puede congelarse apenas se manda el redirect.
+    // Analytics best-effort: nunca puede tocar la respuesta de este callback,
+    // que ya se calculó más abajo.
+    after(async () => {
+      try {
+        await registrarConversionDeRegistro({
+          userId,
+          metodo: "google",
+          origen,
+          email,
+          esPrueba,
+          urlOrigen: origin,
+        });
+      } catch (error) {
+        console.error("[analytics] fallo al registrar la conversión del alta (Google):", error);
+      }
+    });
+  }
 
   return NextResponse.redirect(new URL(safeRedirectPath(searchParams.get("next")), origin));
 }

@@ -20,6 +20,10 @@ const mockTrack = vi.fn();
 // VGRP-78 — `profiles.telefono`: lo que devuelve el SELECT y lo que recibe el UPDATE.
 const mockLeerPerfil = vi.fn();
 const mockActualizarPerfil = vi.fn();
+// Bloque 17 (T16) — capturarServidor('checkout_iniciado') + refresco de meta_contexto.
+const mockCapturarServidor = vi.fn();
+const mockLeerContextoDeAnalytics = vi.fn();
+const mockGuardarMetaContexto = vi.fn();
 
 vi.mock("@/lib/auth/server", () => ({
   getVerifiedClaims: () => mockGetVerifiedClaims(),
@@ -56,6 +60,15 @@ vi.mock("@vercel/analytics/server", () => ({
   track: (...args: unknown[]) => mockTrack(...args),
 }));
 
+vi.mock("@/lib/analytics/server", () => ({
+  capturarServidor: (...args: unknown[]) => mockCapturarServidor(...args),
+}));
+
+vi.mock("@/lib/analytics/registro", () => ({
+  leerContextoDeAnalytics: () => mockLeerContextoDeAnalytics(),
+  guardarMetaContexto: (...args: unknown[]) => mockGuardarMetaContexto(...args),
+}));
+
 const CLAIMS_OK = { sub: "user-123", app_metadata: { nivel: "ninguno" } };
 
 const PREFERENCIA_OK = {
@@ -78,6 +91,9 @@ describe("crearCheckout", () => {
     mockTrack.mockReset();
     mockLeerPerfil.mockReset();
     mockActualizarPerfil.mockReset();
+    mockCapturarServidor.mockReset();
+    mockLeerContextoDeAnalytics.mockReset();
+    mockGuardarMetaContexto.mockReset();
 
     mockGetVerifiedClaims.mockResolvedValue(CLAIMS_OK);
     // Default: el perfil ya tiene teléfono (el caso de siempre, registro con email).
@@ -91,6 +107,15 @@ describe("crearCheckout", () => {
     mockGetPreferenceClient.mockReturnValue({ create: mockCreate });
     mockCreate.mockResolvedValue({ init_point: "https://mp.example/checkout/pref-1" });
     mockTrack.mockResolvedValue(undefined);
+    mockCapturarServidor.mockResolvedValue(undefined);
+    mockLeerContextoDeAnalytics.mockResolvedValue({
+      anonId: "anon-1",
+      fbp: "fb.1.1.1",
+      fbc: "fb.1.1.2",
+      userAgent: "UA de prueba",
+      ip: "1.2.3.4",
+    });
+    mockGuardarMetaContexto.mockResolvedValue(undefined);
   });
 
   it("sin sesión (getVerifiedClaims null) devuelve ok:false y nunca arma la preferencia ni crea el checkout", async () => {
@@ -185,6 +210,42 @@ describe("crearCheckout", () => {
 
   it("si track() tira una excepción, el checkout igual devuelve ok:true (fail-open)", async () => {
     mockTrack.mockRejectedValue(new Error("analytics caído"));
+
+    const { crearCheckout } = await import("./_actions");
+    const result = await crearCheckout("completo");
+
+    expect(result).toEqual({ ok: true, url: "https://mp.example/checkout/pref-1" });
+  });
+
+  // Bloque 17 (T16) — capturarServidor('checkout_iniciado', {nivel}) en PostHog
+  // y refresco de meta_contexto, junto al track() de Vercel que ya existía.
+  it("llama a capturarServidor('checkout_iniciado', {nivel}) y refresca meta_contexto", async () => {
+    const { crearCheckout } = await import("./_actions");
+    const result = await crearCheckout("completo");
+
+    expect(result).toEqual({ ok: true, url: "https://mp.example/checkout/pref-1" });
+    expect(mockCapturarServidor).toHaveBeenCalledWith("user-123", "checkout_iniciado", {
+      nivel: "completo",
+    });
+    expect(mockGuardarMetaContexto).toHaveBeenCalledWith("user-123", {
+      fbp: "fb.1.1.1",
+      fbc: "fb.1.1.2",
+      userAgent: "UA de prueba",
+      ip: "1.2.3.4",
+    });
+  });
+
+  it("si capturarServidor() rechaza, el checkout igual devuelve ok:true (fail-open)", async () => {
+    mockCapturarServidor.mockRejectedValue(new Error("posthog caído"));
+
+    const { crearCheckout } = await import("./_actions");
+    const result = await crearCheckout("completo");
+
+    expect(result).toEqual({ ok: true, url: "https://mp.example/checkout/pref-1" });
+  });
+
+  it("si el refresco de meta_contexto rechaza, el checkout igual devuelve ok:true (fail-open)", async () => {
+    mockLeerContextoDeAnalytics.mockRejectedValue(new Error("no se pudo leer el contexto"));
 
     const { crearCheckout } = await import("./_actions");
     const result = await crearCheckout("completo");

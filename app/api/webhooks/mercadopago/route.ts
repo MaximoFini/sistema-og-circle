@@ -1,6 +1,8 @@
 import * as Sentry from "@sentry/nextjs";
 import { track } from "@vercel/analytics/server";
 import { z } from "zod";
+import { enviarEventoMeta } from "@/lib/analytics/meta-capi";
+import { capturarServidor } from "@/lib/analytics/server";
 import { normalizarNivelLegacy } from "@/lib/auth/claims";
 import { getPrecios } from "@/lib/config";
 import { insertarPago, proyectarNivel } from "@/lib/data/pagos";
@@ -10,6 +12,7 @@ import { getEnv } from "@/lib/env";
 import { getPaymentClient } from "@/lib/mercadopago/client";
 import { mapearEstadoMercadoPago } from "@/lib/mercadopago/mapEstado";
 import { validarFirmaMercadoPago } from "@/lib/mercadopago/validarFirma";
+import { getSiteUrl } from "@/lib/site-url";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 
 /**
@@ -326,6 +329,61 @@ export async function POST(request: Request): Promise<Response> {
           await track("pago_aprobado", { nivel: nivelComprado });
         } catch (error) {
           reportarFalloDeProcesamiento("track('pago_aprobado') falló", error);
+        }
+
+        // Bloque 17 (T17) — pago_confirmado en PostHog y Purchase por la
+        // Conversions API de Meta. Mismo criterio que el resto del webhook:
+        // nunca pueden cambiar la respuesta 200 de abajo, cada uno en su
+        // propio try/catch con el mismo reportador que ya usa este archivo.
+        try {
+          await capturarServidor(userId, "pago_confirmado", {
+            nivel: nivelComprado,
+            monto: montoArs,
+            moneda: "ARS",
+          });
+        } catch (error) {
+          reportarFalloDeProcesamiento("capturarServidor('pago_confirmado') falló", error);
+        }
+
+        try {
+          // El webhook no tiene cookies ni headers de navegador propios (lo
+          // llama Mercado Pago, no el usuario): fbp/fbc/UA/IP salen del
+          // `meta_contexto` que ya quedó guardado en el registro/checkout
+          // (design.md § Data model, "¿Por qué hace falta?").
+          const { data: perfilMeta } = await admin
+            .from("profiles")
+            .select("email, telefono, meta_contexto")
+            .eq("id", userId)
+            .maybeSingle();
+          const metaContexto = (perfilMeta?.meta_contexto ?? null) as {
+            fbp?: string | null;
+            fbc?: string | null;
+            user_agent?: string | null;
+            ip?: string | null;
+          } | null;
+
+          await enviarEventoMeta({
+            nombre: "Purchase",
+            eventId: `pago_${paymentId}`,
+            usuario: {
+              email: perfilMeta?.email ?? undefined,
+              telefono: perfilMeta?.telefono ?? undefined,
+              externalId: userId,
+              fbp: metaContexto?.fbp ?? undefined,
+              fbc: metaContexto?.fbc ?? undefined,
+              userAgent: metaContexto?.user_agent ?? "",
+              ip: metaContexto?.ip ?? undefined,
+            },
+            datos: { value: montoArs, currency: "ARS" },
+            // No hay request de navegador acá (es un webhook servidor-a-
+            // servidor): se usa la URL pública del sitio + la página de
+            // compra, mismo criterio que `event_source_url` en el registro
+            // (ver lib/analytics/registro.ts) pero sin un `origin` de
+            // request del que leerlo.
+            urlOrigen: `${getSiteUrl()}/comprar`,
+          });
+        } catch (error) {
+          reportarFalloDeProcesamiento("enviarEventoMeta('Purchase') falló", error);
         }
 
         // Fire-and-forget: nunca bloquea la respuesta del webhook ni puede

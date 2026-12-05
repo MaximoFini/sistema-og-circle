@@ -10,6 +10,10 @@ export const metadata: Metadata = { title: "Política de Privacidad — OG Circl
 // Redactado a partir del código y publicado por decisión de Máximo
 // (2026-10-05); pendiente la revisión de Jota.
 //
+// VGRP-100 (Bloque 17 · T25) — se sumó analítica (PostHog, sólo en
+// /registro y /login) y Meta Pixel/Conversions API. Pendiente de validación
+// por VeGroup antes de prender el tracking en producción.
+//
 // Cada afirmación sale del sistema real — si cambia el código, cambia esto y
 // se sube `TERMINOS_VERSION` (lib/legal/version.ts):
 // - Datos de la cuenta: columnas de `profiles` (init_plataforma.sql +
@@ -76,6 +80,20 @@ export default function PrivacidadPage() {
         <strong>Datos técnicos.</strong> Métricas de visitas y de rendimiento de las páginas y
         registros de errores para poder corregirlos, configurados para no incluir tus datos
         personales.
+      </p>
+      <p>
+        <strong>Datos de analítica en las pantallas de registro e inicio de sesión.</strong> Sólo en
+        las páginas de registro y de login usamos PostHog para ver vistas de página y clics, y
+        grabamos la sesión con los campos de formulario (contraseña y cualquier otro dato que
+        escribas) siempre ocultos. No se activa en el resto de la plataforma. Si llegaste desde la
+        página principal (ogcircle.com.ar), esa visita ya estaba siendo medida ahí: acá continuamos
+        el mismo seguimiento, de forma anónima, hasta que te registrás.
+      </p>
+      <p>
+        <strong>Datos para medir anuncios (Meta).</strong> Cuando completás tu registro o tu pago,
+        le avisamos a Meta que ocurrió ese evento, para medir si vino de un anuncio de
+        Meta/Instagram. Le mandamos tu email y tu teléfono siempre como un hash irreversible
+        (SHA-256), nunca en texto plano.
       </p>
 
       <h2>3. Datos de tu cuenta de Google</h2>
@@ -157,17 +175,27 @@ export default function PrivacidadPage() {
         <li>
           <strong>Google</strong>: inicio de sesión con Google, si lo elegís.
         </li>
+        <li>
+          <strong>PostHog</strong>: analítica de producto y grabación de sesión, sólo en /registro y
+          /login (sección 2).
+        </li>
+        <li>
+          <strong>Meta</strong> (Pixel y Conversions API): medición de la efectividad de los
+          anuncios de Meta/Instagram; recibe tu email y teléfono siempre hasheados.
+        </li>
       </ul>
       <p>También podemos compartir datos si una autoridad competente lo exige conforme a la ley.</p>
       <p>
         Algunos de estos proveedores procesan los datos en servidores fuera de Argentina (por
-        ejemplo, en Estados Unidos).
+        ejemplo, en Estados Unidos): es el caso de Anthropic, PostHog y Meta.
       </p>
 
       <h2>6. Cookies</h2>
       <p>
         Usamos sólo cookies necesarias: las de sesión, para mantenerte logueado, y una cookie que
-        recuerda durante 30 días desde qué enlace llegaste a registrarte. No usamos cookies de
+        recuerda durante 30 días desde qué enlace llegaste a registrarte. En /registro y /login
+        también se usa una cookie técnica de PostHog para la analítica descripta en la sección 2, y
+        una cookie que marca si venís de un enlace de nuestra página principal. No usamos cookies de
         publicidad.
       </p>
 
@@ -190,6 +218,11 @@ export default function PrivacidadPage() {
         Podés pedir en cualquier momento acceder a tus datos, corregirlos, actualizarlos o borrarlos
         (dar de baja tu cuenta), escribiéndonos a <a href={`mailto:${CONTACTO}`}>{CONTACTO}</a>. Tu
         nombre y tu teléfono también los podés editar desde tu Perfil.
+      </p>
+      <p>
+        También podés oponerte a la analítica de navegación de la sección 2, escribiéndonos al mismo
+        contacto. Como alternativa inmediata, un bloqueador de rastreadores en tu navegador corta
+        ese envío de datos sin esperar nuestra respuesta.
       </p>
       <p>
         El titular de los datos personales tiene la facultad de ejercer el derecho de acceso a los

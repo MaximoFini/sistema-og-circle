@@ -15,8 +15,16 @@ vi.mock("next/server", async (importOriginal) => ({
   },
 }));
 
+const mockGuardarOrigenSiFalta = vi.fn((_userId: string) =>
+  Promise.resolve({ esPrimerAlta: false, origen: "directo" }),
+);
 vi.mock("@/lib/auth/origen-server", () => ({
-  guardarOrigenSiFalta: vi.fn(() => Promise.resolve()),
+  guardarOrigenSiFalta: (userId: string) => mockGuardarOrigenSiFalta(userId),
+}));
+
+const mockRegistrarConversionDeRegistro = vi.fn((_params: unknown) => Promise.resolve());
+vi.mock("@/lib/analytics/registro", () => ({
+  registrarConversionDeRegistro: (params: unknown) => mockRegistrarConversionDeRegistro(params),
 }));
 
 let perfilMock: Record<string, unknown> | null = null;
@@ -53,6 +61,10 @@ function req(): NextRequest {
 describe("GET /auth/callback/google — bienvenida", () => {
   beforeEach(() => {
     mockDispararBienvenida.mockClear();
+    mockGuardarOrigenSiFalta.mockReset();
+    mockGuardarOrigenSiFalta.mockResolvedValue({ esPrimerAlta: false, origen: "directo" });
+    mockRegistrarConversionDeRegistro.mockReset();
+    mockRegistrarConversionDeRegistro.mockResolvedValue(undefined);
   });
 
   it("primer ingreso (bienvenida_enviada_at vacío) dispara la bienvenida", async () => {
@@ -69,5 +81,55 @@ describe("GET /auth/callback/google — bienvenida", () => {
     perfilMock = { ...PERFIL_BASE, bienvenida_enviada_at: "2026-02-01T00:00:00Z" };
     await GET(req());
     expect(mockDispararBienvenida).not.toHaveBeenCalled();
+  });
+});
+
+// Bloque 17 (T15) — unir visitante, registro_completado, meta_contexto y
+// CompleteRegistration, sólo en el primer alta. Un doble callback de Google
+// (login repetido con la misma cuenta) no tiene que duplicar el registro.
+describe("GET /auth/callback/google — conversión de registro (T15)", () => {
+  beforeEach(() => {
+    perfilMock = {
+      ...PERFIL_BASE,
+      bienvenida_enviada_at: "2026-02-01T00:00:00Z",
+      es_prueba: false,
+    };
+    mockRegistrarConversionDeRegistro.mockReset();
+    mockRegistrarConversionDeRegistro.mockResolvedValue(undefined);
+    mockGuardarOrigenSiFalta.mockReset();
+  });
+
+  it("primer alta (esPrimerAlta true): registra la conversión con método 'google'", async () => {
+    mockGuardarOrigenSiFalta.mockResolvedValue({ esPrimerAlta: true, origen: "landing-hero" });
+
+    await GET(req());
+
+    expect(mockRegistrarConversionDeRegistro).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "u1",
+        metodo: "google",
+        origen: "landing-hero",
+        email: "ana@example.com",
+        esPrueba: false,
+      }),
+    );
+  });
+
+  it("doble callback (esPrimerAlta false la segunda vez): NO registra la conversión de nuevo", async () => {
+    mockGuardarOrigenSiFalta.mockResolvedValue({ esPrimerAlta: false, origen: "landing-hero" });
+
+    await GET(req());
+
+    expect(mockRegistrarConversionDeRegistro).not.toHaveBeenCalled();
+  });
+
+  it("si registrarConversionDeRegistro rechaza, el redirect sale igual", async () => {
+    mockGuardarOrigenSiFalta.mockResolvedValue({ esPrimerAlta: true, origen: "directo" });
+    mockRegistrarConversionDeRegistro.mockRejectedValue(new Error("analytics caído"));
+
+    const res = await GET(req());
+
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toContain("/dashboard");
   });
 });

@@ -21,6 +21,10 @@ const mockCaptureException = vi.fn();
 const mockCaptureMessage = vi.fn();
 const mockTrack = vi.fn();
 const mockGetPrecios = vi.fn();
+// Bloque 17 (T17) — capturarServidor('pago_confirmado') y Purchase por CAPI.
+const mockCapturarServidor = vi.fn();
+const mockEnviarEventoMeta = vi.fn();
+const mockPerfilMetaSingle = vi.fn();
 
 vi.mock("@/lib/data/pagos", () => ({
   insertarPago: (...args: unknown[]) => mockInsertarPago(...args),
@@ -66,6 +70,18 @@ vi.mock("@vercel/analytics/server", () => ({
   track: (...args: unknown[]) => mockTrack(...args),
 }));
 
+vi.mock("@/lib/analytics/server", () => ({
+  capturarServidor: (...args: unknown[]) => mockCapturarServidor(...args),
+}));
+
+vi.mock("@/lib/analytics/meta-capi", () => ({
+  enviarEventoMeta: (...args: unknown[]) => mockEnviarEventoMeta(...args),
+}));
+
+vi.mock("@/lib/site-url", () => ({
+  getSiteUrl: () => "https://plataforma.ogcircle.com.ar",
+}));
+
 const PAGO_APROBADO_MP = {
   id: 123456789,
   status: "approved",
@@ -95,12 +111,34 @@ describe("POST /api/webhooks/mercadopago", () => {
     mockCaptureMessage.mockReset();
     mockTrack.mockReset();
     mockGetPrecios.mockReset();
+    mockCapturarServidor.mockReset();
+    mockEnviarEventoMeta.mockReset();
+    mockPerfilMetaSingle.mockReset();
 
     vi.stubEnv("MERCADOPAGO_WEBHOOK_SECRET", "test-secret");
     vi.stubEnv("MERCADOPAGO_ACCESS_TOKEN", "test-token");
 
     mockValidarFirma.mockReturnValue(true);
-    mockCreateServiceRoleClient.mockReturnValue({});
+    mockPerfilMetaSingle.mockResolvedValue({
+      data: {
+        email: "ana@example.com",
+        telefono: "+54 9 351 555-0000",
+        meta_contexto: {
+          fbp: "fb.1.1.1",
+          fbc: "fb.1.1.2",
+          user_agent: "UA de prueba",
+          ip: "9.9.9.9",
+        },
+      },
+      error: null,
+    });
+    mockCreateServiceRoleClient.mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: () => mockPerfilMetaSingle() }),
+        }),
+      }),
+    });
     mockGetPaymentClient.mockReturnValue({
       get: vi.fn().mockResolvedValue(PAGO_APROBADO_MP),
     });
@@ -109,6 +147,8 @@ describe("POST /api/webhooks/mercadopago", () => {
       ok: true,
       precios: { plan: 75000 },
     });
+    mockCapturarServidor.mockResolvedValue(undefined);
+    mockEnviarEventoMeta.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -472,12 +512,34 @@ describe("POST /api/webhooks/mercadopago — observabilidad (VGRP-41)", () => {
     mockCaptureMessage.mockReset();
     mockTrack.mockReset();
     mockGetPrecios.mockReset();
+    mockCapturarServidor.mockReset();
+    mockEnviarEventoMeta.mockReset();
+    mockPerfilMetaSingle.mockReset();
 
     vi.stubEnv("MERCADOPAGO_WEBHOOK_SECRET", "test-secret");
     vi.stubEnv("MERCADOPAGO_ACCESS_TOKEN", "test-token");
 
     mockValidarFirma.mockReturnValue(true);
-    mockCreateServiceRoleClient.mockReturnValue({});
+    mockPerfilMetaSingle.mockResolvedValue({
+      data: {
+        email: "ana@example.com",
+        telefono: "+54 9 351 555-0000",
+        meta_contexto: {
+          fbp: "fb.1.1.1",
+          fbc: "fb.1.1.2",
+          user_agent: "UA de prueba",
+          ip: "9.9.9.9",
+        },
+      },
+      error: null,
+    });
+    mockCreateServiceRoleClient.mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: () => mockPerfilMetaSingle() }),
+        }),
+      }),
+    });
     mockGetPaymentClient.mockReturnValue({
       get: vi.fn().mockResolvedValue(PAGO_APROBADO_MP),
     });
@@ -486,6 +548,8 @@ describe("POST /api/webhooks/mercadopago — observabilidad (VGRP-41)", () => {
       ok: true,
       precios: { plan: 75000 },
     });
+    mockCapturarServidor.mockResolvedValue(undefined);
+    mockEnviarEventoMeta.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -639,5 +703,158 @@ describe("POST /api/webhooks/mercadopago — observabilidad (VGRP-41)", () => {
       }),
     );
     expect(resFalloReal.status).toBe(500);
+  });
+});
+
+// Bloque 17 (T17) — pago_confirmado en PostHog y Purchase por la Conversions
+// API de Meta, dentro del mismo bloque `if (esPrimerRegistro)` que ya manda
+// track('pago_aprobado')/notificarPagoAprobado.
+describe("POST /api/webhooks/mercadopago — analytics de pago (Bloque 17, T17)", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    mockInsertarPago.mockReset();
+    mockProyectarNivel.mockReset();
+    mockGetPaymentClient.mockReset();
+    mockValidarFirma.mockReset();
+    mockCreateServiceRoleClient.mockReset();
+    mockNotificarPagoAprobado.mockReset();
+    mockCaptureException.mockReset();
+    mockCaptureMessage.mockReset();
+    mockTrack.mockReset();
+    mockGetPrecios.mockReset();
+    mockCapturarServidor.mockReset();
+    mockEnviarEventoMeta.mockReset();
+    mockPerfilMetaSingle.mockReset();
+
+    vi.stubEnv("MERCADOPAGO_WEBHOOK_SECRET", "test-secret");
+    vi.stubEnv("MERCADOPAGO_ACCESS_TOKEN", "test-token");
+
+    mockValidarFirma.mockReturnValue(true);
+    mockPerfilMetaSingle.mockResolvedValue({
+      data: {
+        email: "ana@example.com",
+        telefono: "+54 9 351 555-0000",
+        meta_contexto: {
+          fbp: "fb.1.1.1",
+          fbc: "fb.1.1.2",
+          user_agent: "UA de prueba",
+          ip: "9.9.9.9",
+        },
+      },
+      error: null,
+    });
+    mockCreateServiceRoleClient.mockReturnValue({
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: () => mockPerfilMetaSingle() }),
+        }),
+      }),
+    });
+    mockGetPaymentClient.mockReturnValue({
+      get: vi.fn().mockResolvedValue(PAGO_APROBADO_MP),
+    });
+    mockTrack.mockResolvedValue(undefined);
+    mockGetPrecios.mockResolvedValue({ ok: true, precios: { plan: 75000 } });
+    mockCapturarServidor.mockResolvedValue(undefined);
+    mockEnviarEventoMeta.mockResolvedValue(undefined);
+    mockInsertarPago.mockResolvedValue({ inserted: true, pago: { id: "pago-1" } });
+    mockProyectarNivel.mockResolvedValue("completo");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("pago aprobado + primer registro: llama a capturarServidor('pago_confirmado', ...) y a Purchase por CAPI", async () => {
+    const { POST } = await import("./route");
+    const res = await POST(
+      req("https://ogcircle.example/api/webhooks/mercadopago?data.id=123456789&type=payment", {
+        "x-signature": "ts=1700000000000,v1=deadbeef",
+        "x-request-id": "req-1",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockCapturarServidor).toHaveBeenCalledWith("user-123", "pago_confirmado", {
+      nivel: "completo",
+      monto: 75000,
+      moneda: "ARS",
+    });
+    expect(mockEnviarEventoMeta).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nombre: "Purchase",
+        eventId: "pago_123456789",
+        usuario: expect.objectContaining({
+          email: "ana@example.com",
+          telefono: "+54 9 351 555-0000",
+          externalId: "user-123",
+          fbp: "fb.1.1.1",
+          fbc: "fb.1.1.2",
+          userAgent: "UA de prueba",
+          ip: "9.9.9.9",
+        }),
+        datos: { value: 75000, currency: "ARS" },
+      }),
+    );
+  });
+
+  it("un reintento de MP (esPrimerRegistro:false) NO repite ninguna de las dos llamadas", async () => {
+    mockInsertarPago.mockResolvedValue({ inserted: false, motivo: "duplicado" });
+
+    const { POST } = await import("./route");
+    const res = await POST(
+      req("https://ogcircle.example/api/webhooks/mercadopago?data.id=123456789&type=payment", {
+        "x-signature": "ts=1700000000000,v1=deadbeef",
+        "x-request-id": "req-1",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockCapturarServidor).not.toHaveBeenCalled();
+    expect(mockEnviarEventoMeta).not.toHaveBeenCalled();
+  });
+
+  it("si capturarServidor() rechaza, el webhook igual responde 200", async () => {
+    mockCapturarServidor.mockRejectedValue(new Error("posthog caído"));
+
+    const { POST } = await import("./route");
+    const res = await POST(
+      req("https://ogcircle.example/api/webhooks/mercadopago?data.id=123456789&type=payment", {
+        "x-signature": "ts=1700000000000,v1=deadbeef",
+        "x-request-id": "req-1",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockEnviarEventoMeta).toHaveBeenCalledTimes(1);
+  });
+
+  it("si enviarEventoMeta() (Purchase) rechaza, el webhook igual responde 200", async () => {
+    mockEnviarEventoMeta.mockRejectedValue(new Error("meta caído"));
+
+    const { POST } = await import("./route");
+    const res = await POST(
+      req("https://ogcircle.example/api/webhooks/mercadopago?data.id=123456789&type=payment", {
+        "x-signature": "ts=1700000000000,v1=deadbeef",
+        "x-request-id": "req-1",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+  });
+
+  it("si la lectura de meta_contexto/email/telefono falla, igual responde 200 y no manda Purchase con datos a medias sin controlar la excepción", async () => {
+    mockPerfilMetaSingle.mockRejectedValue(new Error("timeout de Postgres"));
+
+    const { POST } = await import("./route");
+    const res = await POST(
+      req("https://ogcircle.example/api/webhooks/mercadopago?data.id=123456789&type=payment", {
+        "x-signature": "ts=1700000000000,v1=deadbeef",
+        "x-request-id": "req-1",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockEnviarEventoMeta).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,357 @@
+/* VGRP-99 (T22) — componentes visuales de /admin/metricas. Mismas primitivas
+   glass (components/ui/glass.module.css) y tipografía (type.module.css) que
+   el resto del admin (ver app/admin/admin.module.css). Sin librería de
+   gráficos: embudo y barras son SVG/CSS propios (design.md § Trade-offs,
+   "Gráficos en SVG/CSS propios" — Recharts pesa ~100KB y pelea con el
+   sistema de vidrio por usar estilos inline).
+
+   REGLA (DESIGN.md, Sistema de ESTE repo): quien compone una primitiva NO
+   redeclara sus propiedades, se ajusta con las variables g y t registradas
+   o con un selector mas especifico. */
+
+/* --- TarjetaKpi ----------------------------------------------------------- */
+
+.kpi {
+  composes: surface from "../../../../components/ui/glass.module.css";
+  --g-radius: var(--radius-card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px 22px;
+}
+
+.kpiTitulo {
+  composes: footnote from "../../../../components/ui/type.module.css";
+}
+
+.kpiValor {
+  font-size: clamp(32px, 4.4vw, 44px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+/* Variantes de color: el significado va SIEMPRE acompañado de texto real
+   (el título o la lectura), nunca sólo el color — por eso estas clases no
+   cambian nada más que `color`. */
+.kpiValorPositivo {
+  color: var(--success);
+}
+
+.kpiValorNegativo {
+  color: var(--danger);
+}
+
+/* --- LecturaAutomatica ------------------------------------------------------ */
+
+.lectura {
+  composes: inset from "../../../../components/ui/glass.module.css";
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 14px;
+  font-size: var(--fs-footnote);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.lecturaIcono {
+  flex: none;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--accent-soft);
+}
+
+.lecturaTexto {
+  color: var(--text-secondary);
+}
+
+.lecturaTexto strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* --- Embudo ----------------------------------------------------------------- */
+
+.embudo {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.embudoPaso {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.embudoFila {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-footnote);
+}
+
+.embudoLabel {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.embudoValores {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.embudoNumero {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.embudoCaida {
+  color: var(--danger);
+}
+
+.embudoBarraPista {
+  width: 100%;
+  height: 22px;
+  border-radius: var(--radius-control);
+  background: var(--fill-quiet, rgba(255, 255, 255, 0.04));
+  overflow: hidden;
+}
+
+.embudoBarraRelleno {
+  height: 100%;
+  min-width: 2px;
+  border-radius: var(--radius-control);
+  background: var(--accent-fill);
+  transition: width var(--duration-slow) var(--ease-out);
+}
+
+/* --- BarrasHorizontales ------------------------------------------------------ */
+
+.barras {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.barraFila {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.barraEncabezado {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--fs-footnote);
+}
+
+.barraLabel {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.barraValor {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.barraPista {
+  width: 100%;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--fill-quiet, rgba(255, 255, 255, 0.04));
+  overflow: hidden;
+}
+
+.barraRelleno {
+  height: 100%;
+  min-width: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-fill);
+  transition: width var(--duration-slow) var(--ease-out);
+}
+
+/* --- Explicacion -------------------------------------------------------------- */
+
+.explicacion {
+  font-size: var(--fs-footnote);
+}
+
+.explicacionResumen {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--text-muted);
+  list-style: none;
+  transition: color var(--duration-fast) linear;
+}
+
+.explicacionResumen::-webkit-details-marker {
+  display: none;
+}
+
+.explicacionResumen:hover {
+  color: var(--text-secondary);
+}
+
+.explicacionResumen:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Flechita dibujada con bordes, gira al abrirse (mismo recurso que .cardTitle
+   del admin: sin asset nuevo). */
+.explicacionResumen::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border: solid currentColor;
+  border-width: 0 1.4px 1.4px 0;
+  transform: rotate(-45deg);
+  transition: transform var(--duration-base) var(--ease-out);
+}
+
+.explicacion[open] > .explicacionResumen::before {
+  transform: rotate(45deg);
+}
+
+.explicacionCuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 2px 2px;
+}
+
+.explicacionBloque {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.explicacionEtiqueta {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.explicacionCopy {
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.explicacionGlosario {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+
+.explicacionGlosario dt {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.explicacionGlosario dd {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+/* --- Tarjeta genérica (T23) --------------------------------------------------- */
+/* Envuelve Embudo/BarrasHorizontales, que son sólo contenido: a diferencia de
+   TarjetaKpi (que ya es la tarjeta completa), estos dos necesitan un título +
+   el marco de vidrio puestos por quien los usa — agregado en la integración
+   de T23, no en T22. */
+
+.tarjeta {
+  composes: surface from "../../../../components/ui/glass.module.css";
+  --g-radius: var(--radius-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px;
+}
+
+.tarjetaTitulo {
+  composes: cardTitle from "../../../../components/ui/type.module.css";
+}
+
+/* --- Página /admin/metricas (T23) --------------------------------------------- */
+
+.selectorRango,
+.selectorCorte {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.selectorOpcion {
+  composes: thin from "../../../../components/ui/glass.module.css";
+  padding: 6px 14px;
+  font-size: var(--fs-footnote);
+  color: var(--text-secondary);
+}
+
+.selectorOpcionActiva {
+  composes: selectorOpcion;
+  color: var(--text-primary);
+  font-weight: 600;
+  --g-bg: var(--accent-fill);
+}
+
+.grillaKpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+}
+
+.grillaTarjetas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+/* --- EstadoPocosDatos / ErrorTarjeta ------------------------------------------- */
+
+.estadoVacio,
+.estadoError {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 120px;
+  padding: 24px;
+  text-align: center;
+}
+
+.estadoVacioTexto {
+  font-size: var(--fs-callout);
+  color: var(--text-muted);
+}
+
+.estadoErrorTexto {
+  font-size: var(--fs-callout);
+  color: var(--text-secondary);
+}

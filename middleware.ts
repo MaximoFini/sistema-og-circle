@@ -49,6 +49,11 @@ import type { AppMetadataClaims } from "./lib/auth/claims";
 import { getNivel, getRol, tieneAcceso } from "./lib/auth/claims";
 import { CLAIMS_HEADER, encodeClaims } from "./lib/auth/claims-header";
 import { normalizarOrigen, ORIGEN_COOKIE, ORIGEN_COOKIE_MAX_AGE } from "./lib/auth/origen";
+import {
+  OG_INTERNO_COOKIE,
+  OG_INTERNO_COOKIE_DOMAIN,
+  OG_INTERNO_COOKIE_MAX_AGE,
+} from "./lib/auth/trafico-interno";
 import type { Database } from "./lib/database.types";
 
 /**
@@ -370,6 +375,27 @@ export async function middleware(request: NextRequest) {
       return withRefreshedCookies(new NextResponse("Not Found", { status: 404 }), response);
     }
 
+    // VGRP-97 (T19) — tráfico interno: un admin nunca debería contar en las
+    // métricas de la landing/plataforma (design.md § Marcado de tráfico
+    // interno, US-8). `requireAdminPage()` (lib/auth/admin.ts) lee esta
+    // cookie para decidir si llama a `marcarInterno()` (PostHog) — una sola
+    // vez, no en cada request. Se escribe ACÁ y no en `requireAdminPage()`
+    // porque ese guard corre desde un Server Component puro (el layout de
+    // `app/admin/`), donde Next no deja escribir cookies (ver el comentario
+    // de `trafico-interno.ts`); el middleware sí puede escribir en la
+    // respuesta. `request.cookies.has(...)`, no `response.cookies`: lo que
+    // importa es si el navegador YA la trae, no si esta misma respuesta ya la
+    // seteó (relevante por si el bloque de arriba reconstruyó `response`).
+    if (!request.cookies.has(OG_INTERNO_COOKIE)) {
+      response.cookies.set(OG_INTERNO_COOKIE, "1", {
+        domain: OG_INTERNO_COOKIE_DOMAIN,
+        maxAge: OG_INTERNO_COOKIE_MAX_AGE,
+        sameSite: "lax",
+        secure: request.nextUrl.protocol === "https:",
+        path: "/",
+      });
+    }
+
     // Defensa en profundidad contra CSRF (hoy ya cubierta por SameSite=Lax): una mutación
     // de /api/admin cuyo `Origin` no es este mismo host se rechaza. Sin `Origin`
     // (herramientas que no son un navegador) se deja pasar: la auth ya la exige.
@@ -442,6 +468,10 @@ export async function middleware(request: NextRequest) {
 // - `manifest.webmanifest` y `sw.js` (PWA): el navegador los pide sin cookie
 //   de sesión (el manifest, sin credenciales por defecto). Con un redirect a
 //   `/login` la app dejaría de ser instalable. Son estáticos y sin datos.
+// - `ingest` (VGRP-95 / T14): el proxy de PostHog (`/ingest/*` → rewrite en
+//   next.config.ts). No es una página de la app, es tráfico de analytics del
+//   browser SIN cookie de sesión — pedirle JWT ahí no tiene sentido (nunca lo
+//   va a tener) y sólo le suma latencia a cada evento.
 //
 // Los nombres literales van cerrados con `(?:/|$)` para que la exclusión sea
 // por SEGMENTO y no por prefijo de texto: sin eso, `_next` también dejaría
@@ -451,6 +481,6 @@ export async function middleware(request: NextRequest) {
 // Todo lo demás entra al middleware, y ahí manda `PUBLIC_ROUTES`.
 export const config = {
   matcher: [
-    "/((?!(?:_next|favicon\\.ico|robots\\.txt|sitemap\\.xml|manifest\\.webmanifest|sw\\.js)(?:/|$)|[^/]*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
+    "/((?!(?:_next|favicon\\.ico|robots\\.txt|sitemap\\.xml|manifest\\.webmanifest|sw\\.js|ingest)(?:/|$)|[^/]*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?)$).*)",
   ],
 };

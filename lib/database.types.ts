@@ -17,6 +17,13 @@
 // coincidió con la edición a mano que se había hecho antes de aplicar la
 // migración — sin cambios de contenido, sólo se confirma contra el esquema real.
 //
+// Regenerado de nuevo 2026-12-05 (VGRP-95/Bloque 17, T11) para sumar
+// `profiles.meta_contexto` — ver
+// supabase/migrations/20261122133438_profiles_meta_contexto.sql. Esa
+// migración se había aplicado directo en producción (drift) antes de
+// versionarse; el generador confirma que el esquema real ya la tenía, sólo
+// faltaba este archivo.
+//
 // El generador no infiere nulabilidad de parámetros de función escalares ni el
 // tipo de elemento de `name[]` — dos ajustes A MANO sobre el output crudo,
 // marcados donde están, que hay que volver a aplicar si se regenera nuevo:
@@ -312,6 +319,7 @@ export type Database = {
           email: string;
           es_prueba: boolean;
           id: string;
+          meta_contexto: Json | null;
           nivel: Database["public"]["Enums"]["nivel_acceso"];
           nombre: string | null;
           origen_registro: string | null;
@@ -328,6 +336,7 @@ export type Database = {
           email: string;
           es_prueba?: boolean;
           id: string;
+          meta_contexto?: Json | null;
           nivel?: Database["public"]["Enums"]["nivel_acceso"];
           nombre?: string | null;
           origen_registro?: string | null;
@@ -344,6 +353,7 @@ export type Database = {
           email?: string;
           es_prueba?: boolean;
           id?: string;
+          meta_contexto?: Json | null;
           nivel?: Database["public"]["Enums"]["nivel_acceso"];
           nombre?: string | null;
           origen_registro?: string | null;

@@ -11,6 +11,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { flattenError } from "zod";
+import { registrarConversionDeRegistro } from "@/lib/analytics/registro";
 import { guardarOrigenSiFalta } from "@/lib/auth/origen-server";
 import { safeRedirectPath } from "@/lib/auth/redirect";
 import { createSupabaseServerClient } from "@/lib/auth/server";
@@ -144,26 +145,59 @@ export async function registrarse(
   // `terminosAceptadosFields()` se mergea acá y no antes: Zod ya validó
   // `aceptaTerminos === true` más arriba, así que llegar hasta acá implica
   // que el usuario tildó el checkbox para la versión vigente del texto legal.
-  await supabase
+  // `.select("es_prueba")`: lo necesita el paso de abajo (Bloque 17, T15) para
+  // saber si hay que marcar la cuenta como tráfico interno. No es una query
+  // nueva: se agrega al mismo UPDATE que ya corría (best-effort, sin chequear
+  // error — en el peor caso `esPrueba` queda en `false`, que es el valor más
+  // conservador).
+  const { data: perfilActualizado } = await supabase
     .from("profiles")
     .update({ nombre, telefono, ...terminosAceptadosFields() })
-    .eq("id", data.user.id);
+    .eq("id", data.user.id)
+    .select("es_prueba")
+    .single();
 
   // VGRP-76 — también best-effort; va por service role (el usuario no puede
-  // escribir su propio origen).
-  await guardarOrigenSiFalta(data.user.id);
+  // escribir su propio origen). Bloque 17 (T15): ahora devuelve si ESTA
+  // llamada fue el primer alta, para no duplicar `registro_completado` en un
+  // eventual doble submit.
+  const { esPrimerAlta, origen } = await guardarOrigenSiFalta(data.user.id);
+  const esPrueba = perfilActualizado?.es_prueba ?? false;
+  // Se resuelve ACÁ (antes del redirect) y no dentro de `after()`: es la misma
+  // función que ya usa este archivo para armar el link de reset de password,
+  // y mantiene el acceso a `headers()` dentro del ciclo de vida normal del
+  // request, sin depender de que siga disponible una vez encolado `after()`.
+  const urlOrigen = await getOrigin();
 
   // VGRP-26 — bienvenida por email. Fire-and-forget: no bloquea el redirect y
   // `dispararBienvenida()` nunca lanza. Marca la columna sólo si el envío sale OK.
   // `after()` y no `void`: en Vercel la función puede congelarse tras el redirect.
   const userId = data.user.id;
-  after(() =>
-    dispararBienvenida({
+  after(async () => {
+    await dispararBienvenida({
       userId,
       email,
       nombre,
-    }),
-  );
+    });
+
+    // Bloque 17 (T15) — unir visitante, registro_completado, meta_contexto,
+    // CompleteRegistration y es_prueba interno. Sólo en el primer alta (ver
+    // comentario de `guardarOrigenSiFalta`). Analytics best-effort: nunca
+    // puede tocar el flujo real de registro, que ya respondió el redirect.
+    if (!esPrimerAlta) return;
+    try {
+      await registrarConversionDeRegistro({
+        userId,
+        metodo: "email",
+        origen,
+        email,
+        esPrueba,
+        urlOrigen,
+      });
+    } catch (error) {
+      console.error("[analytics] fallo al registrar la conversión del alta:", error);
+    }
+  });
 
   redirect("/dashboard");
 }
