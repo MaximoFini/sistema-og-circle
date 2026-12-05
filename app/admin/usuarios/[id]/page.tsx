@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { TextLink } from "@/components/ui";
 import { obtenerUsuario } from "@/lib/data/admin/usuarios";
 import { formatearPrecio } from "@/lib/format";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
@@ -12,6 +13,15 @@ import { CambiarNivelForm } from "./CambiarNivelForm";
 // El cambio de nivel vive en `CambiarNivelForm` (Client Component).
 
 export const dynamic = "force-dynamic";
+
+// VGRP-99 T24 — link a las grabaciones de sesión de PostHog para este
+// usuario. Oculto si falta `POSTHOG_PROJECT_ID` (hoy no está seteada en
+// dev/preview).
+function urlGrabaciones(userId: string): string | null {
+  const proyecto = process.env.POSTHOG_PROJECT_ID;
+  if (!proyecto) return null;
+  return `https://us.posthog.com/project/${proyecto}/person/${userId}#activeTab=sessionRecordings`;
+}
 
 function fecha(iso: string): string {
   return new Date(iso).toLocaleString("es-AR", {
@@ -30,6 +40,7 @@ export default async function UsuarioDetallePage({ params }: { params: Promise<{
   if (!detalle) notFound();
 
   const { perfil, nivelActivo, pagos, overrides, progreso } = detalle;
+  const grabacionesUrl = urlGrabaciones(perfil.id);
   const { vistos, eliminados, totalPublicados } = progreso;
   // El conteo compara contra lo publicado; los no publicados se listan aparte.
   const vistosPublicados = vistos.filter((v) => v.publicado).length;
@@ -71,6 +82,16 @@ export default async function UsuarioDetallePage({ params }: { params: Promise<{
               ? `${perfil.terminos_version ?? "?"} · ${fecha(perfil.terminos_aceptados_at)}`
               : "sin aceptar"}
           </dd>
+          {grabacionesUrl && (
+            <>
+              <dt>Grabaciones</dt>
+              <dd>
+                <TextLink href={grabacionesUrl} target="_blank" rel="noopener noreferrer">
+                  Ver sus sesiones grabadas
+                </TextLink>
+              </dd>
+            </>
+          )}
         </dl>
       </div>
 

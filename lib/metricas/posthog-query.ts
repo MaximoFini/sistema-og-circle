@@ -1,0 +1,152 @@
+import "server-only";
+
+import { unstable_cache } from "next/cache";
+
+/**
+ * Cliente HogQL de `/admin/metricas` (Bloque 17, T20).
+ *
+ * ============================================================================
+ * A diferencia de `lib/analytics/server.ts` (fail-open, nunca lanza), ACÁ SÍ
+ * hace falta que el error se propague: lo captura el error boundary de cada
+ * tarjeta (VGRP-99), que muestra "No pudimos traer este dato ahora. Probá en
+ * unos minutos." sin romper el resto de la página. Por eso cada falla (env
+ * var faltante, timeout, HTTP != 2xx) termina en `ErrorMetrica`, nunca en un
+ * valor vacío silencioso.
+ * ============================================================================
+ *
+ * `POSTHOG_PROJECT_ID` y `POSTHOG_PERSONAL_API_KEY` NO llevan el prefijo
+ * `NEXT_PUBLIC_`: no pueden llegar al cliente. De ahí el `import "server-only"`
+ * de arriba — un import accidental desde un componente de cliente rompe el
+ * build en vez de colar la Personal API key al bundle.
+ */
+
+const POSTHOG_HOST = "https://us.posthog.com";
+
+/** Timeout de la consulta a PostHog. 10 s: la API de HogQL puede tardar en
+ *  rangos agregados largos, pero una tarjeta colgada más que esto arruina la
+ *  carga de todo `/admin/metricas` (cada carga dispara ~10 consultas). */
+const TIMEOUT_MS = 10_000;
+
+/** Cuánto se cachea cada consulta (15 min, design.md § Trade-offs: la API de
+ *  PostHog tiene límite por hora y el admin dispara ~10 consultas por carga). */
+const REVALIDATE_SEGUNDOS = 900;
+
+/**
+ * Error propio de la capa de métricas. El `message` es siempre legible y
+ * nunca incluye la Personal API key (ni aunque la causa original la tuviera
+ * en algún header/URL interno de `fetch`).
+ */
+export class ErrorMetrica extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ErrorMetrica";
+  }
+}
+
+interface RespuestaQueryHogQL<T> {
+  results?: T[];
+}
+
+/**
+ * Serializa `valores` de forma estable (claves ordenadas, recursivo) para que
+ * el mismo query con el mismo argumento pegue el mismo cache hit — sin esto,
+ * `{a:1,b:2}` y `{b:2,a:1}` (semánticamente el mismo filtro) generarían
+ * entradas de caché distintas.
+ */
+function serializarValoresEstable(valor: unknown): string {
+  return JSON.stringify(ordenarClavesRecursivo(valor));
+}
+
+function ordenarClavesRecursivo(valor: unknown): unknown {
+  if (Array.isArray(valor)) {
+    return valor.map(ordenarClavesRecursivo);
+  }
+  if (valor !== null && typeof valor === "object") {
+    const objeto = valor as Record<string, unknown>;
+    return Object.keys(objeto)
+      .sort()
+      .reduce<Record<string, unknown>>((acumulado, clave) => {
+        acumulado[clave] = ordenarClavesRecursivo(objeto[clave]);
+        return acumulado;
+      }, {});
+  }
+  return valor;
+}
+
+/**
+ * Hace la consulta de verdad, sin caché. Separado de `consultarHogQL` para
+ * que el chequeo de env vars y el manejo de errores no dependan de si la
+ * llamada venía o no de `unstable_cache` (que no cachea una promesa
+ * rechazada: un fallo nunca queda "pegado" en caché).
+ */
+async function ejecutarConsultaHogQL<T>(
+  sql: string,
+  valores: Record<string, unknown>,
+): Promise<T[]> {
+  const projectId = process.env.POSTHOG_PROJECT_ID;
+  const apiKey = process.env.POSTHOG_PERSONAL_API_KEY;
+  if (!projectId || !apiKey) {
+    throw new ErrorMetrica(
+      "Falta configurar POSTHOG_PROJECT_ID y POSTHOG_PERSONAL_API_KEY para consultar métricas.",
+    );
+  }
+
+  let respuesta: Response;
+  try {
+    respuesta = await fetch(`${POSTHOG_HOST}/api/projects/${projectId}/query/`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        query: { kind: "HogQLQuery", query: sql, values: valores },
+      }),
+      // AbortSignal.timeout() dispara un TimeoutError (DOMException) si pasan
+      // 10 s. Una caída de red cae por el mismo catch.
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new ErrorMetrica("No se pudo consultar PostHog (red o tiempo de espera agotado).", {
+      cause: error,
+    });
+  }
+
+  if (!respuesta.ok) {
+    throw new ErrorMetrica(`PostHog respondió con un error (status ${respuesta.status}).`);
+  }
+
+  const data = (await respuesta.json()) as RespuestaQueryHogQL<T>;
+  return data.results ?? [];
+}
+
+// `unstable_cache` no puede recibir el `sql`/`valores` como parte fija de
+// `keyParts` (varían en cada llamada: una por cada `DefinicionMetrica`), así
+// que `keyParts` queda estático y la variación entra como ARGUMENTOS — Next
+// ya hashea los argumentos serializables para la clave de caché. Se le pasa
+// `claveValores` (la serialización estable) en vez de confiar en la
+// serialización default de Next, justamente para no depender del orden de
+// las claves de `valores`.
+const ejecutarConsultaHogQLCacheada = unstable_cache(
+  (sql: string, _claveValores: string, valores: Record<string, unknown>) =>
+    ejecutarConsultaHogQL(sql, valores),
+  ["metricas-hogql"],
+  { revalidate: REVALIDATE_SEGUNDOS },
+);
+
+/**
+ * Corre una consulta HogQL contra el proyecto de PostHog configurado,
+ * cacheada 15 minutos (clave = `sql` + `valores`, con `valores` serializado de
+ * forma estable).
+ *
+ * Nunca falla en silencio: tira `ErrorMetrica` si faltan las env vars, si la
+ * consulta tarda más de 10 s o si la respuesta no es 2xx.
+ */
+export async function consultarHogQL<T>(
+  sql: string,
+  valores: Record<string, unknown> = {},
+): Promise<T[]> {
+  const claveValores = serializarValoresEstable(valores);
+  const resultado = await ejecutarConsultaHogQLCacheada(sql, claveValores, valores);
+  return resultado as T[];
+}

@@ -10,6 +10,8 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { track } from "@vercel/analytics/server";
+import { guardarMetaContexto, leerContextoDeAnalytics } from "@/lib/analytics/registro";
+import { capturarServidor } from "@/lib/analytics/server";
 import { getNivel, nivelAlcanzaOSupera } from "@/lib/auth/claims";
 import { createSupabaseServerClient, getVerifiedClaims } from "@/lib/auth/server";
 import type { NivelAcceso } from "@/lib/database.types";
@@ -157,6 +159,25 @@ export async function crearCheckout(
     await track("checkout_iniciado", { nivel });
   } catch (error) {
     console.error("[mercadopago] track('checkout_iniciado') falló:", error);
+  }
+
+  // Bloque 17 (T16) — mismo evento, pero en PostHog (ya existía en Vercel
+  // Analytics, arriba; no se saca). Best-effort, igual criterio que el track
+  // de arriba: nunca puede demorar ni bloquear la creación de la preferencia.
+  try {
+    await capturarServidor(userId, "checkout_iniciado", { nivel });
+  } catch (error) {
+    console.error("[analytics] capturarServidor('checkout_iniciado') falló:", error);
+  }
+
+  // Bloque 17 (T16) — refresco de `meta_contexto`: para cuando llegue el
+  // webhook de MP (T17) puede haber pasado tiempo desde el registro y el
+  // fbp/fbc/UA pueden haber cambiado. Mismo criterio best-effort.
+  try {
+    const { fbp, fbc, userAgent, ip } = await leerContextoDeAnalytics();
+    await guardarMetaContexto(userId, { fbp, fbc, userAgent, ip });
+  } catch (error) {
+    console.error("[analytics] fallo al refrescar meta_contexto en el checkout:", error);
   }
 
   return { ok: true, url };

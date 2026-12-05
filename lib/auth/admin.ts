@@ -15,9 +15,13 @@
 
 import "server-only";
 
+import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { after } from "next/server";
+import { marcarInterno } from "../analytics/server";
 import { getRol } from "./claims";
 import { getVerifiedClaims } from "./server";
+import { OG_INTERNO_COOKIE } from "./trafico-interno";
 
 export type AdminGuard = { ok: true; actorId: string } | { ok: false; response: Response };
 
@@ -70,5 +74,39 @@ export async function requireAdminPage(): Promise<{ actorId: string }> {
   const actorId = typeof claims.sub === "string" ? claims.sub : "";
   if (getRol(claims) !== "admin" || !actorId) notFound();
 
+  await marcarInternoSiFalta(actorId);
+
   return { actorId };
+}
+
+/**
+ * VGRP-97 (T19) — tráfico interno: un admin nunca debería contar en las
+ * métricas de la landing/plataforma (design.md § Marcado de tráfico interno,
+ * US-8).
+ *
+ * Esta función SÓLO LEE la cookie `og_interno` — nunca intenta escribirla.
+ * `requireAdminPage()` corre desde un Server Component puro (el layout de
+ * `app/admin/`), y ahí `cookieStore.set()` SIEMPRE tira (Next no deja
+ * escribir cookies fuera de una Server Action / Route Handler / Middleware —
+ * ver el comentario de `createSupabaseServerClient()` en `lib/auth/server.ts`
+ * sobre `setAll`). Si este guard intentara escribirla acá (la lectura literal
+ * de design.md), el `catch` que haría falta para no romper el render dejaría
+ * la cookie SIN PERSISTIR NUNCA — y entonces `marcarInterno()` se llamaría en
+ * cada carga del admin, exactamente lo que el criterio de aceptación
+ * prohíbe. Por eso la escritura se movió a `middleware.ts` (que sí puede
+ * escribir cookies en la respuesta y ya decodifica el rol para `/admin`): ver
+ * el comentario ahí, junto al chequeo de `getRol(claims) !== "admin"`.
+ *
+ * Con la cookie ya puesta por el middleware, acá sólo falta: si todavía no
+ * llegó (primera carga de este admin, antes de que el browser la haya
+ * guardado) o si por algún motivo se perdió, llamar a `marcarInterno()`
+ * dentro de `after()` — igual que el resto de las llamadas a PostHog de este
+ * bloque, nunca bloquea el render y nunca puede romperlo (ver la regla dura
+ * de `lib/analytics/server.ts`: esas funciones no lanzan).
+ */
+async function marcarInternoSiFalta(actorId: string): Promise<void> {
+  const cookieStore = await cookies();
+  if (cookieStore.has(OG_INTERNO_COOKIE)) return;
+
+  after(() => marcarInterno(actorId));
 }

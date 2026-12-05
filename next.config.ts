@@ -10,6 +10,28 @@ const supabaseHost = process.env.NEXT_PUBLIC_SUPABASE_URL
   : null;
 
 const nextConfig: NextConfig = {
+  // VGRP-95 (T14) — PostHog manda los eventos del browser a `/ingest/*` (del
+  // propio dominio) en vez de pegarle directo a posthog.com: muchos
+  // adblockers bloquean dominios de analytics conocidos pero no el dominio
+  // propio. Este rewrite es transparente, el browser nunca ve la URL real.
+  // Ver design.md § sistema-og-circle.
+  //
+  // `skipTrailingSlashRedirect: true` evita que Next intercale un redirect
+  // 308 por la barra final ANTES del rewrite — si no, un request a
+  // `/ingest/e/` (con barra) pagaría un roundtrip extra, y en el caso de
+  // eventos de analytics eso puede directamente perder el evento.
+  skipTrailingSlashRedirect: true,
+
+  async rewrites() {
+    return [
+      {
+        source: "/ingest/static/:path*",
+        destination: "https://us-assets.i.posthog.com/static/:path*",
+      },
+      { source: "/ingest/:path*", destination: "https://us.i.posthog.com/:path*" },
+    ];
+  },
+
   // VGRP-48 — expone el ambiente real de Vercel al bundle del cliente SIN
   // depender de que "Automatically expose System Environment Variables"
   // esté prendido en el proyecto de Vercel (ese toggle es lo único que
