@@ -700,6 +700,10 @@ describe("middleware", () => {
       "/manifest.webmanifest",
       "/sw.js",
       "/pwa-192.png",
+      // VGRP-95 — proxy de PostHog: lo usan visitantes sin sesión.
+      "/ingest",
+      "/ingest/e",
+      "/ingest/static/array.js",
     ])("%s queda EXCLUIDO del matcher (el middleware no corre ahí)", (path) => {
       expect(regex.test(path)).toBe(false);
     });
@@ -712,6 +716,8 @@ describe("middleware", () => {
       "/robots.txt.algo",
       "/sw.js.map",
       "/dashboard/sw.js",
+      "/ingestx",
+      "/ingest-algo",
     ])(
       "%s SÍ entra al matcher (el middleware corre — fail-closed, ver el comentario de middleware.ts)",
       (path) => {
