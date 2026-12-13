@@ -208,21 +208,32 @@ interface FilaEmbudo {
   paso_6: number;
 }
 
+/** Momento más temprano en que la persona cumplió `condicion`, o NULL si
+ *  nunca la cumplió. NO alcanza con `minIf`: en ClickHouse, sin filas que
+ *  coincidan devuelve la fecha cero (1970-01-01), no NULL, y una persona sin
+ *  ningún paso "pasaba" todos los `t_n IS NOT NULL AND t_n >= t1` del embudo
+ *  (en producción, alguien con un solo `$pageleave` figuraba como que pagó).
+ *  HogQL no soporta `minIfOrNull`, de ahí el `if(countIf(...))`. */
+export function sqlPrimeraVez(condicion: string): string {
+  return `if(countIf(${condicion}) > 0, minIf(timestamp, ${condicion}), NULL)`;
+}
+
 /** CTE compartida por el embudo general y sus cortes: un `t_n` por persona
- *  con el momento MÁS TEMPRANO en que hizo cada paso, dentro del `Rango`
- *  elegido. `corteExpr` es opcional: sólo lo usan los cortes (un `any(...)`
- *  sobre una propiedad de persona, agregado junto con los `t_n`). */
+ *  con el momento MÁS TEMPRANO en que hizo cada paso (NULL si no lo hizo),
+ *  dentro del `Rango` elegido. `corteExpr` es opcional: sólo lo usan los
+ *  cortes (un `any(...)` sobre una propiedad de persona, agregado junto con
+ *  los `t_n`). */
 function sqlPasosEmbudo(corteExpr?: string): string {
   return `
     SELECT
       person_id,
       ${corteExpr ? `any(${corteExpr}) AS corte,` : ""}
-      minIf(timestamp, event = '$pageview') AS t1,
-      minIf(timestamp, event = 'seccion_vista' AND properties.seccion = 'precios') AS t2,
-      minIf(timestamp, event = 'cta_registro_click') AS t3,
-      minIf(timestamp, event = 'registro_completado') AS t4,
-      minIf(timestamp, event = 'checkout_iniciado') AS t5,
-      minIf(timestamp, event = 'pago_confirmado') AS t6
+      ${sqlPrimeraVez("event = '$pageview'")} AS t1,
+      ${sqlPrimeraVez("event = 'seccion_vista' AND properties.seccion = 'precios'")} AS t2,
+      ${sqlPrimeraVez("event = 'cta_registro_click'")} AS t3,
+      ${sqlPrimeraVez("event = 'registro_completado'")} AS t4,
+      ${sqlPrimeraVez("event = 'checkout_iniciado'")} AS t5,
+      ${sqlPrimeraVez("event = 'pago_confirmado'")} AS t6
     FROM events
     WHERE ${FILTRO_CALIDAD_HOGQL}
       AND ${FILTRO_RANGO_HOGQL}
