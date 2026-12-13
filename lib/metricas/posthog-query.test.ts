@@ -63,6 +63,47 @@ describe("lib/metricas/posthog-query", () => {
     expect(fila).toEqual({ entraron: 7, tocaron_anotarme: 2, pagaron: 0 });
   });
 
+  it("la clave de caché cambia de bloque cada 15 minutos (no depende de revalidar en segundo plano)", async () => {
+    vi.useFakeTimers();
+    const argumentosCacheados: unknown[][] = [];
+    vi.doMock("next/cache", () => ({
+      unstable_cache:
+        (fn: (...args: unknown[]) => unknown) =>
+        (...args: unknown[]) => {
+          argumentosCacheados.push(args);
+          return fn(...args);
+        },
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation(
+          () => new Response(JSON.stringify({ columns: ["n"], results: [[1]] }), { status: 200 }),
+        ),
+    );
+
+    try {
+      const { consultarHogQL } = await import("./posthog-query");
+      vi.setSystemTime(new Date("2026-12-13T20:00:00Z"));
+      await consultarHogQL("SELECT 1", {});
+      vi.setSystemTime(new Date("2026-12-13T20:14:59Z"));
+      await consultarHogQL("SELECT 1", {});
+      vi.setSystemTime(new Date("2026-12-13T20:15:00Z"));
+      await consultarHogQL("SELECT 1", {});
+
+      const bloques = argumentosCacheados.map((args) => args[2]);
+      expect(bloques[0]).toBe(bloques[1]);
+      expect(bloques[2]).not.toBe(bloques[1]);
+    } finally {
+      // Vuelve al passthrough del `vi.mock` de arriba para los demás tests.
+      vi.doMock("next/cache", () => ({
+        unstable_cache: (fn: (...args: unknown[]) => unknown) => fn,
+      }));
+      vi.useRealTimers();
+    }
+  });
+
   it("devuelve [] si la respuesta 2xx no trae 'results'", async () => {
     vi.stubGlobal(
       "fetch",

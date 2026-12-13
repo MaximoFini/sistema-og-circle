@@ -27,9 +27,14 @@ const POSTHOG_HOST = "https://us.posthog.com";
  *  carga de todo `/admin/metricas` (cada carga dispara ~10 consultas). */
 const TIMEOUT_MS = 10_000;
 
-/** Cuánto se cachea cada consulta (15 min, design.md § Trade-offs: la API de
- *  PostHog tiene límite por hora y el admin dispara ~10 consultas por carga). */
-const REVALIDATE_SEGUNDOS = 900;
+/** Cada consulta vale 15 min (design.md § Trade-offs: la API de PostHog tiene
+ *  límite por hora y el admin dispara ~10 consultas por carga). */
+const BLOQUE_MS = 15 * 60 * 1000;
+
+/** Vida de una entrada en caché: el doble del bloque, para que una entrada
+ *  NUNCA quede "vencida" mientras su bloque sigue vigente (ver
+ *  `ejecutarConsultaHogQLCacheada`). */
+const REVALIDATE_SEGUNDOS = (2 * BLOQUE_MS) / 1000;
 
 /**
  * Error propio de la capa de métricas. El `message` es siempre legible y
@@ -191,17 +196,25 @@ async function ejecutarConsultaHogQL<T>(
 // `claveValores` (la serialización estable) en vez de confiar en la
 // serialización default de Next, justamente para no depender del orden de
 // las claves de `valores`.
+//
+// La clave lleva además el BLOQUE de 15 min (`_bloque`). No se puede depender
+// del stale-while-revalidate de `unstable_cache`: en Vercel la revalidación en
+// segundo plano se congela al terminar la respuesta, el timeout de 10 s vence
+// y la entrada vieja se sigue sirviendo para siempre (pasó en producción: el
+// admin mostraba 0 con datos de un deploy anterior). Con el bloque en la clave,
+// cada 15 min hay una clave nueva → se consulta dentro del request, con espera,
+// y nunca se llega a una entrada vencida.
 const ejecutarConsultaHogQLCacheada = unstable_cache(
-  (sql: string, _claveValores: string, valores: Record<string, unknown>) =>
+  (sql: string, _claveValores: string, _bloque: number, valores: Record<string, unknown>) =>
     ejecutarConsultaHogQL(sql, valores),
-  ["metricas-hogql"],
+  ["metricas-hogql-v2"],
   { revalidate: REVALIDATE_SEGUNDOS },
 );
 
 /**
  * Corre una consulta HogQL contra el proyecto de PostHog configurado,
- * cacheada 15 minutos (clave = `sql` + `valores`, con `valores` serializado de
- * forma estable).
+ * cacheada por bloques de 15 minutos (clave = `sql` + `valores` serializado de
+ * forma estable + número de bloque).
  *
  * Nunca falla en silencio: tira `ErrorMetrica` si faltan las env vars, si la
  * consulta tarda más de 10 s o si la respuesta no es 2xx.
@@ -211,6 +224,7 @@ export async function consultarHogQL<T>(
   valores: Record<string, unknown> = {},
 ): Promise<T[]> {
   const claveValores = serializarValoresEstable(valores);
-  const resultado = await ejecutarConsultaHogQLCacheada(sql, claveValores, valores);
+  const bloque = Math.floor(Date.now() / BLOQUE_MS);
+  const resultado = await ejecutarConsultaHogQLCacheada(sql, claveValores, bloque, valores);
   return resultado as T[];
 }
