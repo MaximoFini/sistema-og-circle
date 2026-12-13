@@ -73,6 +73,42 @@ function ordenarClavesRecursivo(valor: unknown): unknown {
   return valor;
 }
 
+/** Largo máximo del motivo que se copia al mensaje del error. */
+const MOTIVO_MAX = 200;
+
+/**
+ * Saca de la respuesta de error de PostHog el texto que explica el rechazo
+ * (`detail` en su formato `{type, code, detail, attr}`), para que el log de
+ * Vercel diga POR QUÉ (scope faltante, proyecto equivocado…) y no solo el
+ * status. Nunca lanza, se corta a `MOTIVO_MAX` y borra la key si apareciera.
+ */
+async function leerMotivoDeError(respuesta: Response, apiKey: string): Promise<string> {
+  try {
+    const texto = await respuesta.text();
+    let motivo = texto;
+    try {
+      const json = JSON.parse(texto) as { detail?: unknown };
+      if (typeof json.detail === "string") motivo = json.detail;
+    } catch {
+      // El cuerpo no era JSON: se usa el texto tal cual.
+    }
+    return motivo.split(apiKey).join("[oculta]").replace(/\s+/g, " ").trim().slice(0, MOTIVO_MAX);
+  } catch {
+    return "";
+  }
+}
+
+/** Pista de configuración para los rechazos de credenciales más comunes. */
+function pistaPorStatus(status: number): string {
+  if (status === 401 || status === 403) {
+    return " Revisá que POSTHOG_PERSONAL_API_KEY tenga el scope query:read, que sea de la misma organización que POSTHOG_PROJECT_ID y que el proyecto esté en la región US.";
+  }
+  if (status === 404) {
+    return " Revisá que POSTHOG_PROJECT_ID sea el ID numérico del proyecto en la región US.";
+  }
+  return "";
+}
+
 /**
  * Hace la consulta de verdad, sin caché. Separado de `consultarHogQL` para
  * que el chequeo de env vars y el manejo de errores no dependan de si la
@@ -113,7 +149,10 @@ async function ejecutarConsultaHogQL<T>(
   }
 
   if (!respuesta.ok) {
-    throw new ErrorMetrica(`PostHog respondió con un error (status ${respuesta.status}).`);
+    const motivo = await leerMotivoDeError(respuesta, apiKey);
+    throw new ErrorMetrica(
+      `PostHog respondió con un error (status ${respuesta.status}).${motivo ? ` Motivo: ${motivo}` : ""}${pistaPorStatus(respuesta.status)}`,
+    );
   }
 
   const data = (await respuesta.json()) as RespuestaQueryHogQL<T>;

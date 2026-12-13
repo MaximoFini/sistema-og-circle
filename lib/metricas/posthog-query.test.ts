@@ -62,6 +62,37 @@ describe("lib/metricas/posthog-query", () => {
     await expect(consultarHogQL("SELECT 1", {})).rejects.toBeInstanceOf(ErrorMetrica);
   });
 
+  it("incluye el motivo de PostHog y una pista de configuración en un 403", async () => {
+    const cuerpo = JSON.stringify({
+      type: "authentication_error",
+      code: "permission_denied",
+      detail: "API key missing required scope 'query:read'",
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(cuerpo, { status: 403 })));
+
+    const { consultarHogQL, ErrorMetrica } = await import("./posthog-query");
+    const error = await consultarHogQL("SELECT 1", {}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ErrorMetrica);
+    const mensaje = (error as Error).message;
+    expect(mensaje).toContain("status 403");
+    expect(mensaje).toContain("missing required scope 'query:read'");
+    expect(mensaje).toContain("scope query:read");
+  });
+
+  it("borra la key del motivo si PostHog la repite en el cuerpo del error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(new Response("clave phx_clave_de_prueba inválida", { status: 401 })),
+    );
+
+    const { consultarHogQL } = await import("./posthog-query");
+    const error = await consultarHogQL("SELECT 1", {}).catch((e: unknown) => e);
+    expect((error as Error).message).not.toContain("phx_clave_de_prueba");
+    expect((error as Error).message).toContain("[oculta]");
+  });
+
   it("lanza ErrorMetrica si el fetch rechaza (red o timeout)", async () => {
     vi.stubGlobal(
       "fetch",
