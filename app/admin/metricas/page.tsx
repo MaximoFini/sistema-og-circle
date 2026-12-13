@@ -101,10 +101,11 @@ function Lectura({ texto }: { texto: string }) {
   );
 }
 
-/** Cuerpo de una tarjeta: si la muestra no alcanza (design.md § "Muestra
- *  mínima"), reemplaza TODO el contenido numérico por `EstadoPocosDatos` —
- *  incluida la lectura automática, que para estas tarjetas está escrita en
- *  términos de porcentaje y sería confusa con pocos datos. */
+/** Cuerpo de una tarjeta. Siempre muestra los datos; si la muestra no alcanza
+ *  (design.md § "Muestra mínima": < 30 personas), agrega ARRIBA el aviso de
+ *  `EstadoPocosDatos` para que los porcentajes se lean con cuidado. Antes el
+ *  aviso reemplazaba todo el contenido, y con poco tráfico real el admin no
+ *  mostraba ningún número. */
 async function CuerpoDeTarjeta<T>({
   definicion,
   rango,
@@ -118,7 +119,8 @@ async function CuerpoDeTarjeta<T>({
   const muestra = definicion.muestraMinima(datos);
   return (
     <>
-      {muestra.suficiente ? render(datos) : <EstadoPocosDatos n={muestra.n} />}
+      {muestra.suficiente ? null : <EstadoPocosDatos n={muestra.n} />}
+      {render(datos)}
       <Explicacion
         explicacion={definicion.explicacion}
         paraQueSirve={definicion.paraQueSirve}

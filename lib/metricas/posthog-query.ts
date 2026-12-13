@@ -43,8 +43,33 @@ export class ErrorMetrica extends Error {
   }
 }
 
-interface RespuestaQueryHogQL<T> {
-  results?: T[];
+/**
+ * Forma de la respuesta de `POST /query/` para un `HogQLQuery`: cada fila de
+ * `results` es un ARRAY de valores (no un objeto), en el orden de `columns`.
+ * Ej.: `{ columns: ["entraron", "pagaron"], results: [[7, 0]] }`.
+ */
+interface RespuestaQueryHogQL {
+  columns?: string[];
+  results?: unknown[];
+}
+
+/**
+ * Convierte las filas de PostHog (arrays posicionales) en objetos con los
+ * alias del `SELECT`, que es como las leen todas las `DefinicionMetrica`
+ * (`fila.entraron`, `fila.seccion`…). Sin esto, cada lectura por nombre daba
+ * `undefined` → `?? 0` y TODAS las tarjetas mostraban 0. Si una fila ya viene
+ * como objeto, se deja como está.
+ */
+function filasAObjetos<T>(data: RespuestaQueryHogQL): T[] {
+  const columnas = data.columns ?? [];
+  return (data.results ?? []).map((fila) => {
+    if (!Array.isArray(fila)) return fila as T;
+    const objeto: Record<string, unknown> = {};
+    columnas.forEach((columna, i) => {
+      objeto[columna] = fila[i];
+    });
+    return objeto as T;
+  });
 }
 
 /**
@@ -155,8 +180,8 @@ async function ejecutarConsultaHogQL<T>(
     );
   }
 
-  const data = (await respuesta.json()) as RespuestaQueryHogQL<T>;
-  return data.results ?? [];
+  const data = (await respuesta.json()) as RespuestaQueryHogQL;
+  return filasAObjetos<T>(data);
 }
 
 // `unstable_cache` no puede recibir el `sql`/`valores` como parte fija de

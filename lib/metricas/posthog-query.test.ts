@@ -45,6 +45,24 @@ describe("lib/metricas/posthog-query", () => {
     });
   });
 
+  it("convierte las filas posicionales de PostHog en objetos con los alias del SELECT", async () => {
+    // Forma real de la API de HogQL: `columns` + `results` como arrays.
+    const cuerpo = JSON.stringify({
+      columns: ["entraron", "tocaron_anotarme", "pagaron"],
+      results: [[7, 2, 0]],
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(cuerpo, { status: 200 })));
+
+    const { consultarHogQL } = await import("./posthog-query");
+    const [fila] = await consultarHogQL<{
+      entraron: number;
+      tocaron_anotarme: number;
+      pagaron: number;
+    }>("SELECT …", {});
+
+    expect(fila).toEqual({ entraron: 7, tocaron_anotarme: 2, pagaron: 0 });
+  });
+
   it("devuelve [] si la respuesta 2xx no trae 'results'", async () => {
     vi.stubGlobal(
       "fetch",
