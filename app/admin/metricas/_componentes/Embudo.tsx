@@ -37,6 +37,13 @@ export function porcentajeCaida(valor: number, anterior: number | null): number 
   return Math.max(0, Math.min(100, caida));
 }
 
+/** Texto de la caída para mostrar: "sin caída" si redondea a 0, para no
+ *  mostrar un "−0%" que parece un error. */
+export function textoCaida(caida: number): string {
+  const redondeada = Math.round(caida);
+  return redondeada === 0 ? "sin caída" : `−${formatoPorcentaje.format(redondeada)}% vs. anterior`;
+}
+
 export function Embudo({ pasos }: EmbudoProps) {
   const base = pasos[0]?.valor ?? 0;
 
@@ -56,9 +63,7 @@ export function Embudo({ pasos }: EmbudoProps) {
               <span className={styles.embudoValores}>
                 <span className={styles.embudoNumero}>{formatoNumero.format(paso.valor)}</span>
                 {caida !== null ? (
-                  <span className={styles.embudoCaida}>
-                    −{formatoPorcentaje.format(caida)}% vs. anterior
-                  </span>
+                  <span className={styles.embudoCaida}>{textoCaida(caida)}</span>
                 ) : null}
               </span>
             </div>

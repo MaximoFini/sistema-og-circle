@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { porcentajeCaida, porcentajeSobreBase } from "./Embudo";
+import { porcentajeCaida, porcentajeSobreBase, textoCaida } from "./Embudo";
+
+describe("textoCaida", () => {
+  it('dice "sin caída" cuando la caída redondea a 0, en vez de "−0%"', () => {
+    expect(textoCaida(0)).toBe("sin caída");
+    expect(textoCaida(0.4)).toBe("sin caída");
+  });
+
+  it("muestra el porcentaje redondeado cuando hay caída", () => {
+    expect(textoCaida(70)).toBe("−70% vs. anterior");
+    expect(textoCaida(66.7)).toBe("−67% vs. anterior");
+  });
+});
 
 // VGRP-99 (T22) — la única lógica no trivial de `Embudo` (ancho de barra
 // respecto al primer paso, % de caída respecto al paso anterior). El entorno

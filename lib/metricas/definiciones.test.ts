@@ -20,9 +20,18 @@ import {
   personasQueEntraron,
   seRegistraron,
   simulador,
+  sqlPrimeraVez,
   tocaronAnotarme,
   whatsapp,
 } from "./definiciones";
+
+describe("sqlPrimeraVez", () => {
+  it("devuelve NULL si la persona nunca cumplió la condición (no la fecha cero de minIf)", () => {
+    expect(sqlPrimeraVez("event = 'pago_confirmado'")).toBe(
+      "if(countIf(event = 'pago_confirmado') > 0, minIf(timestamp, event = 'pago_confirmado'), NULL)",
+    );
+  });
+});
 
 describe("KPIs principales", () => {
   const datosConMuestra = { entraron: 100, tocaronAnotarme: 40, seRegistraron: 20, pagaron: 8 };
